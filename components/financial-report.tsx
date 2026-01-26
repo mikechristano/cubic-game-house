@@ -2,8 +2,9 @@
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Download, FileText, TrendingUp, TrendingDown } from "lucide-react"
+import { Download, FileText, TrendingUp, TrendingDown, FilePen as FilePdf } from "lucide-react"
 import type { Transaction } from "@/app/page"
+import { useState } from "react"
 
 interface FinancialReportProps {
   transactions: Transaction[]
@@ -13,6 +14,8 @@ interface FinancialReportProps {
 }
 
 export function FinancialReport({ transactions, totalBalance, totalIncome, totalExpense }: FinancialReportProps) {
+  const [isGeneratingPDF, setIsGeneratingPDF] = useState(false)
+
   // Calculate monthly data
   const currentMonth = new Date().getMonth()
   const currentYear = new Date().getFullYear()
@@ -46,7 +49,7 @@ export function FinancialReport({ transactions, totalBalance, totalIncome, total
     {} as Record<string, { income: number; expense: number; count: number }>,
   )
 
-  const generateReport = () => {
+  const generateJSONReport = () => {
     const reportData = {
       periode: `${new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" })}`,
       ringkasan: {
@@ -76,6 +79,175 @@ export function FinancialReport({ transactions, totalBalance, totalIncome, total
     URL.revokeObjectURL(url)
   }
 
+  const generatePDFReport = async () => {
+    setIsGeneratingPDF(true)
+    try {
+      const { jsPDF } = await import("jspdf")
+      const doc = new jsPDF()
+      const pageWidth = doc.internal.pageSize.getWidth()
+      const pageHeight = doc.internal.pageSize.getHeight()
+      let yPosition: number = 15
+      const margin: number = 15
+      const colWidth: number = (pageWidth - 2 * margin) / 2
+
+      // Helper: Draw simple table
+      const drawSimpleTable = (headers: string[], rows: string[][], startY: number): number => {
+        let currentY: number = startY
+        const rowHeight: number = 8
+
+        // Headers
+        doc.setFillColor(59, 130, 246)
+        doc.setTextColor(255, 255, 255)
+        doc.setFontSize(9)
+        doc.setFont(undefined, "bold")
+        
+        headers.forEach((header, i) => {
+          const xPos: number = margin + i * colWidth + 2
+          const yPos: number = currentY
+          doc.rect(margin + i * colWidth, currentY - 5, colWidth, rowHeight, "F")
+          doc.text(header, xPos, yPos)
+        })
+
+        currentY += rowHeight
+
+        // Rows
+        doc.setTextColor(0, 0, 0)
+        doc.setFont(undefined, "normal")
+        doc.setFontSize(8)
+
+        rows.forEach((row) => {
+          if (currentY > pageHeight - 20) {
+            doc.addPage()
+            currentY = 15
+          }
+          row.forEach((cell, i) => {
+            const xPos: number = margin + i * colWidth + 2
+            const yPos: number = currentY
+            doc.text(cell, xPos, yPos)
+          })
+          currentY += rowHeight
+        })
+
+        return currentY + 5
+      }
+
+      // Header
+      doc.setFontSize(18)
+      doc.setTextColor(0, 0, 0)
+      doc.setFont(undefined, "bold")
+      doc.text("LAPORAN KEUANGAN", pageWidth / 2, yPosition)
+      yPosition += 10
+
+      doc.setFontSize(11)
+      doc.setTextColor(100, 100, 100)
+      doc.setFont(undefined, "normal")
+      const periode = new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" })
+      doc.text(`Periode: ${periode}`, pageWidth / 2, yPosition)
+      yPosition += 5
+      doc.text(`Tanggal Laporan: ${new Date().toLocaleDateString("id-ID")}`, pageWidth / 2, yPosition)
+      yPosition += 15
+
+      // Ringkasan Keseluruhan
+      doc.setFontSize(12)
+      doc.setTextColor(0, 0, 0)
+      doc.setFont(undefined, "bold")
+      doc.text("RINGKASAN KESELURUHAN", margin, yPosition)
+      yPosition += 8
+
+      const summaryRows: string[][] = [
+        ["Total Pemasukan", `Rp ${totalIncome.toLocaleString("id-ID")}`],
+        ["Total Pengeluaran", `Rp ${totalExpense.toLocaleString("id-ID")}`],
+        ["Saldo Akhir", `Rp ${totalBalance.toLocaleString("id-ID")}`],
+        ["Jumlah Transaksi", transactions.length.toString()],
+      ]
+
+      yPosition = drawSimpleTable(["Deskripsi", "Nilai"], summaryRows, yPosition)
+
+      // Ringkasan Bulan Ini
+      if (yPosition > pageHeight - 60) {
+        doc.addPage()
+        yPosition = 15
+      }
+
+      doc.setFontSize(12)
+      doc.setTextColor(0, 0, 0)
+      doc.setFont(undefined, "bold")
+      doc.text("RINGKASAN BULAN INI", margin, yPosition)
+      yPosition += 8
+
+      const monthlyRows: string[][] = [
+        ["Pemasukan", `Rp ${monthlyIncome.toLocaleString("id-ID")}`],
+        ["Pengeluaran", `Rp ${monthlyExpense.toLocaleString("id-ID")}`],
+        ["Saldo", `Rp ${(monthlyIncome - monthlyExpense).toLocaleString("id-ID")}`],
+      ]
+
+      yPosition = drawSimpleTable(["Deskripsi", "Nilai"], monthlyRows, yPosition)
+
+      // Analisis Kategori
+      if (yPosition > pageHeight - 80) {
+        doc.addPage()
+        yPosition = 15
+      }
+
+      doc.setFontSize(12)
+      doc.setTextColor(0, 0, 0)
+      doc.setFont(undefined, "bold")
+      doc.text("ANALISIS PER KATEGORI", margin, yPosition)
+      yPosition += 8
+
+      const categoryRows: string[][] = Object.entries(categoryAnalysis).map(([category, data]) => [
+        category,
+        `Rp ${data.income.toLocaleString("id-ID")}`,
+        `Rp ${data.expense.toLocaleString("id-ID")}`,
+        `Rp ${(data.income - data.expense).toLocaleString("id-ID")}`,
+      ])
+
+      const colWidthCategory: number = (pageWidth - 2 * margin) / 4
+      // Custom table for category (4 columns)
+      let currentY: number = yPosition
+      doc.setFillColor(59, 130, 246)
+      doc.setTextColor(255, 255, 255)
+      doc.setFontSize(8)
+      doc.setFont(undefined, "bold")
+
+      const categoryHeaders: string[] = ["Kategori", "Pemasukan", "Pengeluaran", "Net"]
+      categoryHeaders.forEach((header, i) => {
+        const xPos: number = margin + i * colWidthCategory + 2
+        const yPos: number = currentY
+        doc.rect(margin + i * colWidthCategory, currentY - 5, colWidthCategory, 8, "F")
+        doc.text(header, xPos, yPos)
+      })
+
+      currentY += 8
+      doc.setTextColor(0, 0, 0)
+      doc.setFont(undefined, "normal")
+      doc.setFontSize(7)
+
+      categoryRows.forEach((row) => {
+        if (currentY > pageHeight - 15) {
+          doc.addPage()
+          currentY = 15
+        }
+        row.forEach((cell, i) => {
+          const xPos: number = margin + i * colWidthCategory + 2
+          const yPos: number = currentY
+          doc.text(cell, xPos, yPos)
+        })
+        currentY += 7
+      })
+
+      // Save PDF
+      doc.save(`laporan-keuangan-${new Date().toISOString().split("T")[0]}.pdf`)
+    } catch (error) {
+      console.error("Error generating PDF:", error)
+      alert("Gagal membuat PDF. Silakan coba lagi.")
+    } finally {
+      setIsGeneratingPDF(false)
+    }
+  }
+
+
+
   return (
     <div className="space-y-6">
       {/* Report Header */}
@@ -90,10 +262,20 @@ export function FinancialReport({ transactions, totalBalance, totalIncome, total
               Periode: {new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" })}
             </CardDescription>
           </div>
-          <Button onClick={generateReport} className="flex items-center gap-2">
-            <Download className="h-4 w-4" />
-            Unduh Laporan
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              onClick={generatePDFReport}
+              disabled={isGeneratingPDF}
+              className="flex items-center gap-2 bg-red-600 hover:bg-red-700"
+            >
+              <FilePdf className="h-4 w-4" />
+              {isGeneratingPDF ? "Membuat PDF..." : "Unduh PDF"}
+            </Button>
+            <Button onClick={generateJSONReport} variant="outline" className="flex items-center gap-2 bg-transparent">
+              <Download className="h-4 w-4" />
+              Unduh JSON
+            </Button>
+          </div>
         </CardHeader>
       </Card>
 
