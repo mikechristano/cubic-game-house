@@ -12,10 +12,10 @@ import { TrendingUp, TrendingDown, DollarSign, Activity } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { LoginForm } from "@/components/login-form"
 import { Header } from "@/components/layout/header"
-import * as dbService from "@/lib/db-service"
 import { UserManagement } from "@/components/admin/user-management"
 import { TransactionTypeManagement } from "@/components/admin/transaction-type-management"
 import { FnbMenuManagement } from "@/components/admin/fnb-menu-management"
+import { ImportTransactions } from "@/components/import-transactions"
 import { Button } from "@/components/ui/button"
 
 export interface Transaction {
@@ -43,50 +43,27 @@ export default function HomePage() {
   }
 
   useEffect(() => {
-    const loadTransactions = async () => {
-      try {
-        // Try to fetch from Supabase
-        const data = await dbService.getTransactions()
-        setTransactions(data as Transaction[])
-        calculateTotals(data as Transaction[])
-      } catch (error) {
-        console.error("Error fetching from Supabase, falling back to localStorage:", error)
-        // Fallback to localStorage
-        const savedTransactions = localStorage.getItem("transactions")
-        if (savedTransactions) {
-          const parsedTransactions = JSON.parse(savedTransactions)
-          setTransactions(parsedTransactions)
-          calculateTotals(parsedTransactions)
-        }
-      }
+    const savedTransactions = localStorage.getItem("transactions")
+    if (savedTransactions) {
+      const parsedTransactions = JSON.parse(savedTransactions)
+      setTransactions(parsedTransactions)
+      calculateTotals(parsedTransactions)
     }
-
-    loadTransactions()
-  }, [user])
+  }, [])
 
   if (!user) {
     return <LoginForm />
   }
 
-  const addTransaction = async (transaction: Omit<Transaction, "id">) => {
-    try {
-      // Save to Supabase
-      const result = await dbService.addTransaction(transaction)
-      const newTransaction = result?.[0] || { ...transaction, id: Date.now().toString() }
-      
-      const updatedTransactions = [...transactions, newTransaction as Transaction]
-      setTransactions(updatedTransactions)
-      calculateTotals(updatedTransactions)
-      localStorage.setItem("transactions", JSON.stringify(updatedTransactions))
-    } catch (error) {
-      console.error("Error adding transaction:", error)
-      // Fallback: save to localStorage only
-      const newTransaction = { ...transaction, id: Date.now().toString() }
-      const updatedTransactions = [...transactions, newTransaction]
-      setTransactions(updatedTransactions)
-      calculateTotals(updatedTransactions)
-      localStorage.setItem("transactions", JSON.stringify(updatedTransactions))
+  const addTransaction = (transaction: Omit<Transaction, "id">) => {
+    const newTransaction = {
+      ...transaction,
+      id: Date.now().toString(),
     }
+    const updatedTransactions = [...transactions, newTransaction]
+    setTransactions(updatedTransactions)
+    calculateTotals(updatedTransactions)
+    localStorage.setItem("transactions", JSON.stringify(updatedTransactions))
   }
 
   const addTransactionsBulk = (batch: Omit<Transaction, "id">[]) => {
@@ -97,13 +74,7 @@ export default function HomePage() {
     localStorage.setItem("transactions", JSON.stringify(updated))
   }
 
-  const deleteTransaction = async (id: string) => {
-    try {
-      await dbService.deleteTransaction(id)
-    } catch (error) {
-      console.error("Error deleting transaction:", error)
-    }
-    
+  const deleteTransaction = (id: string) => {
     const updatedTransactions = transactions.filter((t) => t.id !== id)
     setTransactions(updatedTransactions)
     calculateTotals(updatedTransactions)
@@ -176,6 +147,7 @@ export default function HomePage() {
             <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
             <TabsTrigger value="input">Input Transaksi</TabsTrigger>
             <TabsTrigger value="transactions">Daftar Transaksi</TabsTrigger>
+            <TabsTrigger value="import">Import</TabsTrigger>
             <TabsTrigger value="reports">Laporan</TabsTrigger>
             <TabsTrigger value="ai-insights">AI Insights</TabsTrigger>
             {user.role === "admin" && (
@@ -241,6 +213,7 @@ export default function HomePage() {
                 <CardDescription>Unggah file, mapping kolom, dan impor cepat</CardDescription>
               </CardHeader>
               <CardContent>
+                <ImportTransactions onImport={addTransactionsBulk} />
               </CardContent>
             </Card>
           </TabsContent>
