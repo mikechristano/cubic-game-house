@@ -147,6 +147,7 @@ export default function HomePage() {
             <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
             <TabsTrigger value="input">Input Transaksi</TabsTrigger>
             <TabsTrigger value="transactions">Daftar Transaksi</TabsTrigger>
+            <TabsTrigger value="import">Import</TabsTrigger>
             <TabsTrigger value="reports">Laporan</TabsTrigger>
             <TabsTrigger value="ai-insights">AI Insights</TabsTrigger>
             {user.role === "admin" && (
@@ -201,6 +202,18 @@ export default function HomePage() {
               </CardHeader>
               <CardContent>
                 <TransactionList transactions={transactions} onDeleteTransaction={deleteTransaction} />
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="import">
+            <Card>
+              <CardHeader>
+                <CardTitle>Impor Transaksi dari Excel/CSV</CardTitle>
+                <CardDescription>Unggah file, mapping kolom, dan impor cepat</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ImportTransactions onImport={addTransactionsBulk} />
               </CardContent>
             </Card>
           </TabsContent>
