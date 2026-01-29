@@ -13,13 +13,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { Transaction } from "@/app/page"
 import { useAuth } from "@/contexts/auth-context"
 import { Clock, DollarSign, Coffee } from "lucide-react"
+import * as dbService from "@/lib/db-service"
 
 interface TransactionFormProps {
   onAddTransaction: (transaction: Omit<Transaction, "id">) => void
 }
 
 export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
-  const { transactionTypes } = useAuth()
+  const { transactionTypes, fnbMenuItems } = useAuth()
 
   // Regular transaction form state
   const [formData, setFormData] = useState({
@@ -69,9 +70,6 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
 
   // Filter transaction types based on selected type
   const availableTypes = transactionTypes.filter((t) => (formData.type ? t.type === formData.type : true))
-
-  // Get F&B items
-  const fnbItems = transactionTypes.filter((t) => t.category === "F&B")
 
   // Calculate rental duration and total
   const calculateRental = () => {
@@ -137,7 +135,12 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
 
     const start = new Date(`${rentalData.date}T${rentalData.startTime}`)
     const end = new Date(`${rentalData.date}T${rentalData.endTime}`)
-    const durationHours = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60))
+
+    // Hitung ulang durasi dan total (bukan dari state)
+    const durationMs = end.getTime() - start.getTime()
+    const durationHours = Math.ceil(durationMs / (1000 * 60 * 60))
+    const rate = roomRates[rentalData.roomType]
+    const finalTotal = durationHours * rate // Kalkulasi final
 
     const description = `Rental PS ${rentalData.roomType.toUpperCase()} - ${rentalData.customerName} (${durationHours} jam: ${rentalData.startTime}-${rentalData.endTime})`
 
@@ -145,7 +148,7 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
       date: rentalData.date,
       description: description,
       type: "credit",
-      amount: rentalData.totalAmount,
+      amount: finalTotal, // Gunakan kalkulasi final, bukan state
       category: rentalData.roomType === "vip" ? "Rental PS VIP" : "Rental PS Reguler",
     })
 
@@ -173,7 +176,7 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
     // Create description from items
     const itemDescriptions = fnbData.items
       .map((item) => {
-        const fnbType = fnbItems.find((f) => f.id === item.typeId)
+        const fnbType = fnbMenuItems.find((f: { id: string }) => f.id === item.typeId)
         return `${fnbType?.name} x${item.quantity}`
       })
       .join(", ")
@@ -210,10 +213,20 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
   }
 
   const updateFnbItem = (index: number, field: string, value: any) => {
-    setFnbData((prev) => ({
-      ...prev,
-      items: prev.items.map((item, i) => (i === index ? { ...item, [field]: value } : item)),
-    }))
+    setFnbData((prev) => {
+      const updatedItems = prev.items.map((item, i) => {
+        if (i === index) {
+          // If changing typeId (menu item), auto-fill the price
+          if (field === "typeId") {
+            const selectedMenu = fnbMenuItems.find((m: { id: string }) => m.id === value)
+            return { ...item, typeId: value, price: selectedMenu?.price || 0 }
+          }
+          return { ...item, [field]: value }
+        }
+        return item
+      })
+      return { ...prev, items: updatedItems }
+    })
   }
 
   return (
@@ -375,6 +388,11 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
 
               <div className="space-y-4">
                 <Label>Item F&B *</Label>
+                {fnbMenuItems.length === 0 && (
+                  <div className="p-3 bg-yellow-50 border border-yellow-200 rounded text-sm text-yellow-800">
+                    Belum ada menu F&B. Silakan tambahkan menu di Admin &gt; Kelola Menu F&B terlebih dahulu.
+                  </div>
+                )}
                 {fnbData.items.map((item, index) => (
                   <div key={index} className="grid grid-cols-12 gap-2 items-end">
                     <div className="col-span-5">
@@ -384,11 +402,15 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
                           <SelectValue placeholder="Pilih item" />
                         </SelectTrigger>
                         <SelectContent>
-                          {fnbItems.map((fnbItem) => (
-                            <SelectItem key={fnbItem.id} value={fnbItem.id}>
-                              {fnbItem.name}
-                            </SelectItem>
-                          ))}
+                          {fnbMenuItems.length > 0 ? (
+                            fnbMenuItems.map((menuItem: { id: string; name: string; price: number }) => (
+                              <SelectItem key={menuItem.id} value={menuItem.id}>
+                                {menuItem.name} (Rp {menuItem.price.toLocaleString("id-ID")})
+                              </SelectItem>
+                            ))
+                          ) : (
+                            <div className="p-2 text-sm text-gray-500">Tidak ada menu</div>
+                          )}
                         </SelectContent>
                       </Select>
                     </div>
@@ -409,7 +431,9 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
                         type="number"
                         min="0"
                         value={item.price}
-                        onChange={(e) => updateFnbItem(index, "price", Number.parseInt(e.target.value) || 0)}
+                        readOnly
+                        disabled
+                        className="bg-gray-100"
                         placeholder="0"
                       />
                     </div>
@@ -434,11 +458,11 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
                   <h4 className="font-semibold text-blue-800 mb-2">Ringkasan Penjualan:</h4>
                   <div className="space-y-1 text-sm">
                     {fnbData.items.map((item, index) => {
-                      const fnbType = fnbItems.find((f) => f.id === item.typeId)
-                      if (!fnbType || !item.price) return null
+                      const menuItem = fnbMenuItems.find((m: { id: string }) => m.id === item.typeId)
+                      if (!menuItem || !item.price) return null
                       return (
                         <p key={index} className="text-blue-700">
-                          {fnbType.name} x{item.quantity} = Rp {(item.price * item.quantity).toLocaleString("id-ID")}
+                          {menuItem.name} x{item.quantity} = Rp {(item.price * item.quantity).toLocaleString("id-ID")}
                         </p>
                       )
                     })}
@@ -523,7 +547,15 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
                     </SelectTrigger>
                     <SelectContent>
                       {availableTypes
-                        .filter((t) => t.category !== "F&B" && !t.name.includes("Rental PS")) // Exclude F&B and Rental PS from this tab
+                        .filter((t) => {
+                          // Rental PS hanya untuk CREDIT
+                          const isRentalPS = t.name.includes("Rental PS")
+                          if (isRentalPS && formData.type === "debit") {
+                            return false
+                          }
+                          // F&B juga hanya untuk CREDIT
+                          return t.category !== "F&B" && !t.name.includes("Rental PS")
+                        })
                         .map((type) => (
                           <SelectItem key={type.id} value={type.id}>
                             {type.name} ({type.category})

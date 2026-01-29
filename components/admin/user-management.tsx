@@ -17,40 +17,77 @@ export function UserManagement() {
   const { user, users, addUser, deleteUser } = useAuth()
   const [isAddingUser, setIsAddingUser] = useState(false)
   const [newUsername, setNewUsername] = useState("")
+  const [newPassword, setNewPassword] = useState("")
   const [error, setError] = useState("")
+  const [isLoading, setIsLoading] = useState(false)
 
-  const handleAddUser = (e: React.FormEvent) => {
+  const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault()
     setError("")
+    setIsLoading(true)
 
     if (!newUsername.trim()) {
       setError("Username tidak boleh kosong")
+      setIsLoading(false)
+      return
+    }
+
+    if (newPassword.length < 6) {
+      setError("Password minimal 6 karakter")
+      setIsLoading(false)
       return
     }
 
     if (users.some((u) => u.username === newUsername.trim())) {
       setError("Username sudah digunakan")
+      setIsLoading(false)
       return
     }
 
-    addUser({
-      username: newUsername.trim(),
-      role: "operator",
-    })
+    try {
+      console.log("[v0] Starting addUser process...")
+      await addUser(
+        {
+          username: newUsername.trim(),
+          role: "operator",
+        },
+        newPassword,
+      )
 
-    setNewUsername("")
-    setIsAddingUser(false)
+      console.log("[v0] User added successfully")
+      setNewUsername("")
+      setNewPassword("")
+      setIsAddingUser(false)
+      setError("")
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : "Gagal menambahkan user"
+      console.error("[v0] Error adding user:", err)
+      setError(errorMessage)
+    } finally {
+      setIsLoading(false)
+    }
   }
 
-  const handleDeleteUser = (userId: string) => {
+  const handleDeleteUser = async (userId: string) => {
     if (userId === user?.id) {
       setError("Tidak dapat menghapus akun sendiri")
       return
     }
 
     if (confirm("Apakah Anda yakin ingin menghapus user ini?")) {
-      deleteUser(userId)
-      setError("")
+      try {
+        setIsLoading(true)
+        console.log("[v0] Deleting user:", userId)
+        await deleteUser(userId)
+        setError("")
+        console.log("[v0] User deleted successfully")
+      } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : "Gagal menghapus user"
+        console.error("[v0] Error deleting user:", err)
+        setError(errorMessage)
+      } finally {
+        setIsLoading(false)
+      }
     }
   }
 
@@ -71,7 +108,7 @@ export function UserManagement() {
             <div>
               <p className="text-sm text-muted-foreground">Total Operator: {operators.length}</p>
             </div>
-            <Button onClick={() => setIsAddingUser(true)} disabled={isAddingUser}>
+            <Button onClick={() => setIsAddingUser(true)} disabled={isAddingUser || isLoading}>
               <Plus className="h-4 w-4 mr-2" />
               Tambah Operator
             </Button>
@@ -99,20 +136,38 @@ export function UserManagement() {
                       onChange={(e) => setNewUsername(e.target.value)}
                       placeholder="Masukkan username operator"
                       required
+                      disabled={isLoading}
                     />
-                    <p className="text-xs text-muted-foreground">Password default akan sama dengan username</p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="password">Password</Label>
+                    <Input
+                      id="password"
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Minimal 6 karakter"
+                      required
+                      disabled={isLoading}
+                    />
+                    <p className="text-xs text-muted-foreground">Berikan password yang kuat untuk keamanan akun</p>
                   </div>
 
                   <div className="flex gap-2">
-                    <Button type="submit">Tambah Operator</Button>
+                    <Button type="submit" disabled={isLoading}>
+                      {isLoading ? "Memproses..." : "Tambah Operator"}
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"
                       onClick={() => {
                         setIsAddingUser(false)
                         setNewUsername("")
+                        setNewPassword("")
                         setError("")
                       }}
+                      disabled={isLoading}
                     >
                       Batal
                     </Button>
@@ -129,7 +184,6 @@ export function UserManagement() {
                   <TableHead>Username</TableHead>
                   <TableHead>Role</TableHead>
                   <TableHead>Dibuat Tanggal</TableHead>
-                  <TableHead>Dibuat Oleh</TableHead>
                   <TableHead className="w-[100px]">Aksi</TableHead>
                 </TableRow>
               </TableHeader>
@@ -143,11 +197,6 @@ export function UserManagement() {
                       </Badge>
                     </TableCell>
                     <TableCell>{new Date(userData.createdAt).toLocaleDateString("id-ID")}</TableCell>
-                    <TableCell>
-                      {userData.createdBy
-                        ? users.find((u) => u.id === userData.createdBy)?.username || "Unknown"
-                        : "System"}
-                    </TableCell>
                     <TableCell>
                       {userData.role === "operator" && userData.id !== user?.id && (
                         <Button

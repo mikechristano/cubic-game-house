@@ -24,38 +24,48 @@ export function TransactionTypeManagement() {
     type: "" as "debit" | "credit" | "",
   })
   const [error, setError] = useState("")
+  const [isLoading, setIsLoading] = useState(false)
 
   const resetForm = () => {
     setFormData({ name: "", category: "", type: "" })
     setError("")
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError("")
+    setIsLoading(true)
 
     if (!formData.name.trim() || !formData.category.trim() || !formData.type) {
       setError("Semua field harus diisi")
+      setIsLoading(false)
       return
     }
 
-    if (editingType) {
-      updateTransactionType(editingType.id, {
-        name: formData.name.trim(),
-        category: formData.category.trim(),
-        type: formData.type,
-      })
-      setEditingType(null)
-    } else {
-      addTransactionType({
-        name: formData.name.trim(),
-        category: formData.category.trim(),
-        type: formData.type,
-      })
-      setIsAddingType(false)
-    }
+    try {
+      if (editingType) {
+        await updateTransactionType(editingType.id, {
+          name: formData.name.trim(),
+          category: formData.category.trim(),
+          type: formData.type,
+        })
+        setEditingType(null)
+      } else {
+        await addTransactionType({
+          name: formData.name.trim(),
+          category: formData.category.trim(),
+          type: formData.type,
+        })
+        setIsAddingType(false)
+      }
 
-    resetForm()
+      resetForm()
+    } catch (err) {
+      setError("Gagal menyimpan jenis transaksi")
+      console.error("[v0] Error:", err)
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const handleEdit = (type: TransactionType) => {
@@ -68,9 +78,16 @@ export function TransactionTypeManagement() {
     setIsAddingType(false)
   }
 
-  const handleDelete = (typeId: string) => {
+  const handleDelete = async (typeId: string) => {
     if (confirm("Apakah Anda yakin ingin menghapus jenis transaksi ini?")) {
-      deleteTransactionType(typeId)
+      try {
+        setIsLoading(true)
+        await deleteTransactionType(typeId)
+      } catch (err) {
+        console.error("[v0] Error:", err)
+      } finally {
+        setIsLoading(false)
+      }
     }
   }
 
@@ -109,7 +126,7 @@ export function TransactionTypeManagement() {
                 <span className="font-medium text-red-600">{debitTypes.length}</span>
               </div>
             </div>
-            <Button onClick={() => setIsAddingType(true)} disabled={isAddingType || editingType !== null}>
+            <Button onClick={() => setIsAddingType(true)} disabled={isAddingType || editingType !== null || isLoading}>
               <Plus className="h-4 w-4 mr-2" />
               Tambah Jenis Transaksi
             </Button>
@@ -134,13 +151,14 @@ export function TransactionTypeManagement() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="name">Nama Transaksi</Label>
-                      <Input
-                        id="name"
-                        value={formData.name}
-                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                        placeholder="Contoh: Penjualan Game Mobile"
-                        required
-                      />
+                    <Input
+                      id="name"
+                      value={formData.name}
+                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                      placeholder="Contoh: Penjualan Game Mobile"
+                      required
+                      disabled={isLoading}
+                    />
                     </div>
 
                     <div className="space-y-2">
@@ -151,6 +169,7 @@ export function TransactionTypeManagement() {
                         onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                         placeholder="Contoh: Penjualan, Operasional"
                         required
+                        disabled={isLoading}
                       />
                     </div>
                   </div>
@@ -172,8 +191,10 @@ export function TransactionTypeManagement() {
                   </div>
 
                   <div className="flex gap-2">
-                    <Button type="submit">{editingType ? "Update" : "Tambah"} Jenis Transaksi</Button>
-                    <Button type="button" variant="outline" onClick={handleCancel}>
+                    <Button type="submit" disabled={isLoading}>
+                      {isLoading ? "Memproses..." : editingType ? "Update" : "Tambah"} Jenis Transaksi
+                    </Button>
+                    <Button type="button" variant="outline" onClick={handleCancel} disabled={isLoading}>
                       Batal
                     </Button>
                   </div>

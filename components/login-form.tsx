@@ -86,18 +86,6 @@ export function LoginForm() {
               )}
             </Button>
           </form>
-
-          <div className="mt-6 p-4 bg-gray-50 rounded-lg">
-            <p className="text-sm font-medium mb-2">Demo Accounts:</p>
-            <div className="text-xs space-y-1">
-              <p>
-                <strong>Admin:</strong> username: admin, password: admin
-              </p>
-              <p>
-                <strong>Operator:</strong> username akan dibuat oleh admin
-              </p>
-            </div>
-          </div>
         </CardContent>
       </Card>
     </div>

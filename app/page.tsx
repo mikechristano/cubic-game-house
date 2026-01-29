@@ -12,10 +12,11 @@ import { TrendingUp, TrendingDown, DollarSign, Activity } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { LoginForm } from "@/components/login-form"
 import { Header } from "@/components/layout/header"
+import * as dbService from "@/lib/db-service"
 import { UserManagement } from "@/components/admin/user-management"
 import { TransactionTypeManagement } from "@/components/admin/transaction-type-management"
 import { FnbMenuManagement } from "@/components/admin/fnb-menu-management"
-import { ImportTransactions } from "@/components/import-transactions"
+import { ImportTransactions } from "@/components/import-transaction"
 import { Button } from "@/components/ui/button"
 
 export interface Transaction {
@@ -43,48 +44,95 @@ export default function HomePage() {
   }
 
   useEffect(() => {
-    const savedTransactions = localStorage.getItem("transactions")
-    if (savedTransactions) {
-      const parsedTransactions = JSON.parse(savedTransactions)
-      setTransactions(parsedTransactions)
-      calculateTotals(parsedTransactions)
+    if (!user) return
+
+    const loadTransactions = async () => {
+      try {
+        // Fetch transactions from Supabase for current user
+        const data = await dbService.getTransactions(user.id)
+        setTransactions(data as Transaction[])
+        calculateTotals(data as Transaction[])
+      } catch (error) {
+        console.error("[v0] Error loading transactions from Supabase:", error)
+        setTransactions([])
+        calculateTotals([])
+      }
     }
-  }, [])
+
+    loadTransactions()
+  }, [user])
 
   if (!user) {
     return <LoginForm />
   }
 
-  const addTransaction = (transaction: Omit<Transaction, "id">) => {
-    const newTransaction = {
-      ...transaction,
-      id: Date.now().toString(),
+  const addTransaction = async (transaction: Omit<Transaction, "id">) => {
+    try {
+      // Save to Supabase
+      const result = await dbService.addTransaction(transaction, user!.id)
+      const newTransaction = result?.[0] as Transaction
+
+      const updatedTransactions = [...transactions, newTransaction]
+      setTransactions(updatedTransactions)
+      calculateTotals(updatedTransactions)
+    } catch (error) {
+      console.error("[v0] Error adding transaction:", error)
+      alert("Gagal menambahkan transaksi. Silakan coba lagi.")
     }
-    const updatedTransactions = [...transactions, newTransaction]
-    setTransactions(updatedTransactions)
-    calculateTotals(updatedTransactions)
-    localStorage.setItem("transactions", JSON.stringify(updatedTransactions))
   }
 
-  const addTransactionsBulk = (batch: Omit<Transaction, "id">[]) => {
-    const withIds = batch.map((t) => ({ ...t, id: (Date.now() + Math.random()).toString() }))
-    const updated = [...transactions, ...withIds]
-    setTransactions(updated)
-    calculateTotals(updated)
-    localStorage.setItem("transactions", JSON.stringify(updated))
+  const addTransactionsBulk = async (batch: Omit<Transaction, "id">[]) => {
+    try {
+      // Import all transactions to Supabase
+      await dbService.importTransactions(batch, user!.id)
+
+      // Reload transactions from database
+      const data = await dbService.getTransactions(user!.id)
+      setTransactions(data as Transaction[])
+      calculateTotals(data as Transaction[])
+    } catch (error) {
+      console.error("[v0] Error importing transactions:", error)
+      alert("Gagal mengimpor transaksi. Silakan coba lagi.")
+    }
   }
 
-  const deleteTransaction = (id: string) => {
-    const updatedTransactions = transactions.filter((t) => t.id !== id)
-    setTransactions(updatedTransactions)
-    calculateTotals(updatedTransactions)
-    localStorage.setItem("transactions", JSON.stringify(updatedTransactions))
+  const deleteTransaction = async (id: string) => {
+    try {
+      await dbService.deleteTransaction(id)
+
+      const updatedTransactions = transactions.filter((t) => t.id !== id)
+      setTransactions(updatedTransactions)
+      calculateTotals(updatedTransactions)
+    } catch (error) {
+      console.error("[v0] Error deleting transaction:", error)
+      alert("Gagal menghapus transaksi. Silakan coba lagi.")
+    }
   }
 
-  const clearAllTransactions = () => {
-    setTransactions([])
-    calculateTotals([])
-    localStorage.setItem("transactions", JSON.stringify([]))
+  const clearAllTransactions = async () => {
+    try {
+      await dbService.deleteAllTransactions(user!.id)
+      setTransactions([])
+      calculateTotals([])
+    } catch (error) {
+      console.error("[v0] Error clearing transactions:", error)
+      alert("Gagal menghapus semua transaksi. Silakan coba lagi.")
+    }
+  }
+
+  const restoreBackup = async (backupTransactions: Transaction[]) => {
+    try {
+      // Import backup transactions to Supabase
+      await dbService.importTransactions(backupTransactions, user!.id)
+
+      // Reload transactions
+      const data = await dbService.getTransactions(user!.id)
+      setTransactions(data as Transaction[])
+      calculateTotals(data as Transaction[])
+    } catch (error) {
+      console.error("[v0] Error restoring backup:", error)
+      alert("Gagal memulihkan backup. Silakan coba lagi.")
+    }
   }
 
   return (
@@ -143,7 +191,7 @@ export default function HomePage() {
         </div>
 
         <Tabs defaultValue="dashboard" className="space-y-6">
-          <TabsList className={`grid w-full ${user.role === "admin" ? "grid-cols-8" : "grid-cols-5"}`}>
+          <TabsList className={`grid w-full ${user.role === "admin" ? "grid-cols-9" : "grid-cols-6"}`}>
             <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
             <TabsTrigger value="input">Input Transaksi</TabsTrigger>
             <TabsTrigger value="transactions">Daftar Transaksi</TabsTrigger>
